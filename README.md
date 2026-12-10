@@ -2,7 +2,7 @@
 
 [![Homebrew CI](https://github.com/susimsek/homebrew-otel-lgtm/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/susimsek/homebrew-otel-lgtm/actions/workflows/validate.yml)
 
-Grafana OTel LGTM is a local observability stack for metrics, logs, traces, and profiles. This Homebrew tap packages its OpenTelemetry Collector, Prometheus for metrics, Tempo for traces, Loki for logs, Pyroscope for profiles, and Grafana as native macOS services.
+A homebrew tap for installing Grafana OTel LGTM, a local observability stack for metrics, logs, traces, and profiles. It bundles the OpenTelemetry Collector, Prometheus, Tempo, Loki, Pyroscope, and Grafana as native macOS services.
 
 ![Overview of Grafana OTel LGTM's telemetry pipeline](img/ovr.png)
 
