@@ -3,6 +3,7 @@ class GrafanaOtelLgtm < Formula
   homepage "https://github.com/grafana/docker-otel-lgtm"
   url "https://github.com/grafana/docker-otel-lgtm/archive/refs/tags/v0.42.0.tar.gz"
   sha256 "843b0f9d6e5748517ce0a6656a6fd6e2db8f872fc53e114c4d4556c47da697ec"
+  revision 1
   license :cannot_represent
   depends_on arch: :arm64
 
@@ -135,7 +136,9 @@ class GrafanaOtelLgtm < Formula
     manager = Pathname(__FILE__).dirname.parent/"bin/grafana-otel-lgtm"
     odie "Missing grafana-otel-lgtm command-line manager" unless manager.file?
 
-    bin.install manager
+    manager_copy = buildpath/"grafana-otel-lgtm"
+    manager_copy.write(manager.read)
+    bin.install manager_copy
     (bin/"grafana-otel-lgtm").chmod 0755
   end
 
