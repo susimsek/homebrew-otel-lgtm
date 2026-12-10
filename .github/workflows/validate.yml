@@ -15,9 +15,9 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate formula
-    runs-on: macos-latest
-    timeout-minutes: 60
+    name: Validate tap and formula
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Set up Homebrew and check out this tap
         uses: Homebrew/actions/setup-homebrew@ceec4e8419bb3c97ce96e9dda7738499ed5f869d # 2026.11.14.1
@@ -43,7 +43,25 @@ jobs:
       - name: Check service manager shell syntax
         run: bash -n bin/grafana-otel-lgtm
 
+  install-and-test:
+    name: Install and test formula
+    if: github.event_name == 'pull_request'
+    needs: validate
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Set up Homebrew and check out this tap
+        uses: Homebrew/actions/setup-homebrew@ceec4e8419bb3c97ce96e9dda7738499ed5f869d # 2026.11.14.1
+        with:
+          core: false
+          cask: false
+
+      - name: Clean runner
+        run: brew test-bot --only-cleanup-before
+
+      - name: Prepare Homebrew
+        run: brew test-bot --only-setup
+
       - name: Install and test formula
-        if: github.event_name == 'pull_request'
         run: brew test-bot --only-formulae
 
