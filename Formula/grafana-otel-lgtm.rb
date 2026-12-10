@@ -3,7 +3,6 @@ class GrafanaOtelLgtm < Formula
   homepage "https://github.com/grafana/docker-otel-lgtm"
   url "https://github.com/grafana/docker-otel-lgtm/archive/refs/tags/v0.42.0.tar.gz"
   sha256 "843b0f9d6e5748517ce0a6656a6fd6e2db8f872fc53e114c4d4556c47da697ec"
-  version "0.42.0"
   license :cannot_represent
   depends_on arch: :arm64
 
@@ -94,15 +93,18 @@ class GrafanaOtelLgtm < Formula
         local_work_path: /data/tempo/backend-scheduler
     YAML
     (config_dir/"tempo-config.yaml").write(tempo_config)
-    (config_dir/"loki-config.yaml").write((upstream/"loki-config.yaml").read.sub(
-      "server:\n", "server:\n  http_listen_address: 127.0.0.1\n  grpc_listen_address: 127.0.0.1\n"
-    ))
+    loki_config = (upstream/"loki-config.yaml").read.sub(
+      "server:\n",
+      "server:\n  http_listen_address: 127.0.0.1\n  grpc_listen_address: 127.0.0.1\n",
+    )
+    (config_dir/"loki-config.yaml").write(loki_config)
     pyroscope_config = (upstream/"pyroscope-config.yaml").read.sub(
-      "server:\n", "server:\n  http_listen_address: 127.0.0.1\n  grpc_listen_address: 127.0.0.1\n"
+      "server:\n",
+      "server:\n  http_listen_address: 127.0.0.1\n  grpc_listen_address: 127.0.0.1\n",
     )
     pyroscope_config.sub!(
       "segment_writer:\n  lifecycler:\n",
-      "segment_writer:\n  lifecycler:\n    address: 127.0.0.1\n    port: 9097\n"
+      "segment_writer:\n  lifecycler:\n    address: 127.0.0.1\n    port: 9097\n",
     )
     pyroscope_config << <<~YAML
 
@@ -173,4 +175,3 @@ class GrafanaOtelLgtm < Formula
     end
   end
 end
-
