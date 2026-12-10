@@ -38,7 +38,7 @@ jobs:
         run: brew style Formula/grafana-otel-lgtm.rb
 
       - name: Audit formula
-        run: brew audit --strict --formula Formula/grafana-otel-lgtm.rb
+        run: brew audit --strict --formula susimsek/otel-lgtm/grafana-otel-lgtm
 
       - name: Check service manager shell syntax
         run: bash -n bin/grafana-otel-lgtm
