@@ -4,6 +4,8 @@
 
 A Homebrew tap for running Grafana's OpenTelemetry LGTM stack natively on macOS.
 
+![Overview of Grafana OTel LGTM's telemetry pipeline](https://raw.githubusercontent.com/grafana/docker-otel-lgtm/main/img/overview.png)
+
 ## Install
 
 ```sh
