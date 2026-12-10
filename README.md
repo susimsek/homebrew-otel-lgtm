@@ -2,9 +2,9 @@
 
 [![Homebrew CI](https://github.com/susimsek/homebrew-otel-lgtm/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/susimsek/homebrew-otel-lgtm/actions/workflows/validate.yml)
 
-A Homebrew tap for running Grafana's OpenTelemetry LGTM stack natively on macOS.
+A Homebrew tap that bundles the OpenTelemetry Collector, Prometheus for metrics, Tempo for traces, Loki for logs, Pyroscope for profiles, and Grafana into one native macOS observability stack.
 
-![Overview of Grafana OTel LGTM's telemetry pipeline](https://raw.githubusercontent.com/grafana/docker-otel-lgtm/main/img/overview.png)
+![Overview of Grafana OTel LGTM's telemetry pipeline](img/ovr.png)
 
 ## Install
 
@@ -42,9 +42,9 @@ grafana-otel-lgtm uninstall
 
 Uninstalling stops the service and removes the formula while preserving its data. Remove the tap separately with `brew untap susimsek/otel-lgtm`.
 
-## Included components
+## Grafana
 
-Grafana, Prometheus, Tempo, Loki, Pyroscope, and the OpenTelemetry Collector Contrib. Grafana is available at [http://127.0.0.1:3000](http://127.0.0.1:3000); services bind to loopback. User data is stored in `~/Library/Application Support/grafana-otel-lgtm` and remains after uninstall.
+Open Grafana at [http://127.0.0.1:3000](http://127.0.0.1:3000). Services bind to loopback. User data is stored in `~/Library/Application Support/grafana-otel-lgtm` and remains after uninstall.
 
 ## Documentation
 
