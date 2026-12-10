@@ -3,8 +3,8 @@ class GrafanaOtelLgtm < Formula
   homepage "https://github.com/grafana/docker-otel-lgtm"
   url "https://github.com/grafana/docker-otel-lgtm/archive/refs/tags/v0.42.0.tar.gz"
   sha256 "843b0f9d6e5748517ce0a6656a6fd6e2db8f872fc53e114c4d4556c47da697ec"
-  revision 1
   license :cannot_represent
+  revision 1
   depends_on arch: :arm64
 
   resource "grafana" do
@@ -64,7 +64,7 @@ class GrafanaOtelLgtm < Formula
     upstream_config = Dir[(buildpath/"**/docker/grafana-datasources.yaml").to_s].first
     odie "LGTM source archive does not contain its Docker configuration" unless upstream_config
     upstream = Pathname(upstream_config).dirname
-    config_dir = share/"grafana-otel-lgtm"
+    config_dir = pkgshare
     provisioning_dir = config_dir/"provisioning"
     (provisioning_dir/"datasources").mkpath
     (provisioning_dir/"dashboards").mkpath
