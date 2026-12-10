@@ -1,0 +1,238 @@
+#!/bin/bash
+set -euo pipefail
+
+FORMULA="grafana-otel-lgtm"
+PREFIX="$(cd "$(dirname "$0")/.." && pwd -P)"
+BIN_DIR="$PREFIX/libexec/bin"
+GRAFANA_DIR="$PREFIX/libexec/grafana"
+SHARE_DIR="$PREFIX/share/grafana-otel-lgtm"
+DATA_DIR="${GRAFANA_OTEL_LGTM_DATA:-$HOME/Library/Application Support/grafana-otel-lgtm}"
+CONFIG_DIR="$DATA_DIR/config"
+LOG_DIR="$DATA_DIR/logs"
+PID_LIST=""
+
+usage() {
+  cat <<'EOF'
+Usage: grafana-otel-lgtm {start|stop|restart|status|upgrade|uninstall|serve}
+
+  start      Start the complete Homebrew service
+  stop       Stop the complete Homebrew service
+  restart    Restart the service and wait for all components
+  status     Show service and component readiness
+  upgrade    Update Homebrew and upgrade this formula
+  uninstall  Stop the service and remove the formula; keep its data and tap
+  serve      Run the foreground service process (used by brew services)
+  help       Show this help
+EOF
+}
+
+brew_bin() {
+  command -v brew
+}
+
+wait_ready() {
+  local name="$1" url="$2" pid="$3" attempt
+  for attempt in {1..90}; do
+    if curl --silent --show-error --fail --max-time 1 "$url" >/dev/null 2>&1; then
+      printf 'Ready %-12s %s\n' "$name" "$url"
+      return 0
+    fi
+    if ! kill -0 "$pid" 2>/dev/null; then
+      printf '%s exited during startup; log: %s/%s.log\n' "$name" "$LOG_DIR" "$name" >&2
+      tail -n 60 "$LOG_DIR/$name.log" >&2 || true
+      return 1
+    fi
+    sleep 1
+  done
+  printf 'Timed out waiting for %s at %s; log: %s/%s.log\n' "$name" "$url" "$LOG_DIR" "$name" >&2
+  tail -n 60 "$LOG_DIR/$name.log" >&2 || true
+  return 1
+}
+
+start_component() {
+  local variable="$1" name="$2" workdir="$3"; shift 3
+  (cd "$workdir" && exec "$@") >"$LOG_DIR/$name.log" 2>&1 &
+  local pid=$!
+  PID_LIST="$PID_LIST $pid"
+  printf -v "$variable" '%s' "$pid"
+}
+
+stop_components() {
+  local pid attempt
+  trap - TERM INT EXIT
+  for pid in $PID_LIST; do
+    kill -TERM "$pid" 2>/dev/null || true
+  done
+  for attempt in {1..10}; do
+    local any_running=0
+    for pid in $PID_LIST; do
+      if kill -0 "$pid" 2>/dev/null; then any_running=1; fi
+    done
+    [[ "$any_running" -eq 1 ]] || break
+    sleep 1
+  done
+  for pid in $PID_LIST; do
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+}
+
+render_config() {
+  local name="$1"
+  sed "s|/data/|$DATA_DIR/|g" "$SHARE_DIR/$name" >"$CONFIG_DIR/$name"
+}
+
+serve() {
+  mkdir -p "$CONFIG_DIR" "$LOG_DIR" \
+    "$DATA_DIR/grafana/data" "$DATA_DIR/grafana/logs" "$DATA_DIR/grafana/plugins" \
+    "$DATA_DIR/prometheus" "$DATA_DIR/loki" "$DATA_DIR/tempo" "$DATA_DIR/pyroscope"
+
+  render_config tempo-config.yaml
+  render_config loki-config.yaml
+  render_config pyroscope-config.yaml
+  trap 'stop_components; exit 0' TERM INT
+  trap stop_components EXIT
+
+  local prometheus_pid loki_pid tempo_pid pyroscope_pid otelcol_pid grafana_pid
+  start_component prometheus_pid prometheus "$DATA_DIR" "$BIN_DIR/prometheus" \
+    --web.enable-remote-write-receiver --web.enable-otlp-receiver --enable-feature=exemplar-storage \
+    --web.enable-lifecycle --web.listen-address=127.0.0.1:9090 \
+    --storage.tsdb.path="$DATA_DIR/prometheus" --config.file="$SHARE_DIR/prometheus.yaml"
+  wait_ready prometheus http://127.0.0.1:9090/-/ready "$prometheus_pid"
+
+  start_component loki_pid loki "$DATA_DIR" "$BIN_DIR/loki" --config.file="$CONFIG_DIR/loki-config.yaml"
+  wait_ready loki http://127.0.0.1:3100/ready "$loki_pid"
+
+  start_component tempo_pid tempo "$DATA_DIR" "$BIN_DIR/tempo" --config.file="$CONFIG_DIR/tempo-config.yaml"
+  wait_ready tempo http://127.0.0.1:3200/ready "$tempo_pid"
+
+  start_component pyroscope_pid pyroscope "$DATA_DIR/pyroscope" "$BIN_DIR/pyroscope" \
+    --config.file="$CONFIG_DIR/pyroscope-config.yaml"
+  wait_ready pyroscope http://127.0.0.1:4040/ready "$pyroscope_pid"
+
+  start_component otelcol_pid otelcol "$DATA_DIR" "$BIN_DIR/otelcol-contrib" \
+    --feature-gates service.profilesSupport --config=file:"$SHARE_DIR/otelcol-config.yaml"
+  wait_ready otelcol http://127.0.0.1:13133/ready "$otelcol_pid"
+
+  local grafana_version
+  grafana_version="$("$GRAFANA_DIR/bin/grafana" --version | awk '{print $2}')"
+  start_component grafana_pid grafana "$DATA_DIR/grafana" env \
+    GF_SERVER_HTTP_ADDR=127.0.0.1 \
+    GF_SECURITY_ADMIN_USER="${GRAFANA_ADMIN_USER:-admin}" \
+    GF_SECURITY_ADMIN_PASSWORD="${GRAFANA_ADMIN_PASSWORD:-admin}" \
+    GF_PATHS_HOME="$GRAFANA_DIR" \
+    GF_PATHS_DATA="$DATA_DIR/grafana/data" \
+    GF_PATHS_LOGS="$DATA_DIR/grafana/logs" \
+    GF_PATHS_PLUGINS="$DATA_DIR/grafana/plugins" \
+    GF_PATHS_PROVISIONING="$SHARE_DIR/provisioning" \
+    GF_PLUGINS_PREINSTALL=grafana-llm-app \
+    "$GRAFANA_DIR/bin/grafana" server \
+      --config="$GRAFANA_DIR/conf/defaults.ini" \
+      --homepath="$GRAFANA_DIR" --packaging=brew
+  wait_ready grafana http://127.0.0.1:3000/api/health "$grafana_pid"
+
+  printf 'grafana/otel-lgtm %s ready; Grafana: http://127.0.0.1:3000\n' "$grafana_version"
+  while :; do
+    local pid
+    for pid in $PID_LIST; do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        printf 'LGTM component pid %s exited; stopping the full stack\n' "$pid" >&2
+        return 1
+      fi
+    done
+    sleep 2 & wait $! || true
+  done
+}
+
+wait_for_stack() {
+  local attempt ready name url
+  for attempt in {1..90}; do
+    ready=1
+    for name in prometheus loki tempo pyroscope otelcol grafana; do
+      case "$name" in
+        prometheus) url=http://127.0.0.1:9090/-/ready ;;
+        loki) url=http://127.0.0.1:3100/ready ;;
+        tempo) url=http://127.0.0.1:3200/ready ;;
+        pyroscope) url=http://127.0.0.1:4040/ready ;;
+        otelcol) url=http://127.0.0.1:13133/ready ;;
+        grafana) url=http://127.0.0.1:3000/api/health ;;
+      esac
+      if ! curl --silent --show-error --fail --max-time 1 "$url" >/dev/null 2>&1; then
+        ready=0
+      fi
+    done
+    if [[ "$ready" -eq 1 ]]; then
+      printf 'All LGTM components are ready. Grafana: http://127.0.0.1:3000\n'
+      return 0
+    fi
+    sleep 1
+  done
+  printf 'LGTM startup timed out. Run grafana-otel-lgtm status; logs: %s\n' "$LOG_DIR" >&2
+  return 1
+}
+
+show_status() {
+  "$(brew_bin)" services info "$FORMULA" 2>/dev/null || true
+  local name url
+  for name in grafana prometheus tempo loki pyroscope otelcol; do
+    case "$name" in
+      grafana) url=http://127.0.0.1:3000/api/health ;;
+      prometheus) url=http://127.0.0.1:9090/-/ready ;;
+      tempo) url=http://127.0.0.1:3200/ready ;;
+      loki) url=http://127.0.0.1:3100/ready ;;
+      pyroscope) url=http://127.0.0.1:4040/ready ;;
+      otelcol) url=http://127.0.0.1:13133/ready ;;
+    esac
+    if curl --silent --show-error --fail --max-time 1 "$url" >/dev/null 2>&1; then
+      printf '%-12s ready\n' "$name"
+    else
+      printf '%-12s stopped\n' "$name"
+    fi
+  done
+}
+
+case "${1:-}" in
+  start)
+    "$(brew_bin)" services start "$FORMULA"
+    wait_for_stack
+    ;;
+  stop) "$(brew_bin)" services stop "$FORMULA" ;;
+  restart)
+    "$(brew_bin)" services restart "$FORMULA"
+    wait_for_stack
+    ;;
+  upgrade)
+    "$(brew_bin)" update
+    outdated_formulas="$("$(brew_bin)" outdated --formula --quiet "$FORMULA")"
+    if [[ -z "$outdated_formulas" ]]; then
+      printf '%s is already up to date.\n' "$FORMULA"
+      exit 0
+    fi
+
+    service_was_ready=0
+    if curl --silent --fail --max-time 1 http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+      service_was_ready=1
+      "$(brew_bin)" services stop "$FORMULA"
+    fi
+    if ! "$(brew_bin)" upgrade --formula "$FORMULA"; then
+      if [[ "$service_was_ready" -eq 1 ]]; then
+        "$(brew_bin)" services start "$FORMULA" >/dev/null || true
+      fi
+      exit 1
+    fi
+    if [[ "$service_was_ready" -eq 1 ]]; then
+      "$(brew_bin)" services start "$FORMULA"
+      wait_for_stack
+    fi
+    ;;
+  status) show_status ;;
+  uninstall)
+    "$(brew_bin)" services stop "$FORMULA" >/dev/null 2>&1 || true
+    "$(brew_bin)" uninstall --formula "$FORMULA"
+    ;;
+  serve) serve ;;
+  help|-h|--help) usage ;;
+  *) usage; exit 2 ;;
+esac
+
+
